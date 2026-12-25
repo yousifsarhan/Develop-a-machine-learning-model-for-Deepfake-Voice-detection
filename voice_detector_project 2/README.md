@@ -15,7 +15,7 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-Open http://127.0.0.1:5000. FFmpeg is used for MP3 conversion in the tests and compression experiments. The dependency list includes an FFmpeg binary fallback through imageio-ffmpeg.
+Open (http://127.0.0.1:5001/). FFmpeg is used for MP3 conversion in the tests and compression experiments. The dependency list includes an FFmpeg binary fallback through imageio-ffmpeg.
 
 ```sh
 python inference.py /path/to/recording.wav
