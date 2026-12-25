@@ -102,6 +102,9 @@ def create_app(detector):
         info = files.get(fid)
         if info is None:
             return None
+        if not os.path.isfile(info["path"]):
+            files.pop(fid, None)
+            return None
         return info
 
     @app.errorhandler(413)
@@ -122,6 +125,9 @@ def create_app(detector):
         fid = secrets.token_hex(8)
         path = os.path.join(tmp_dir, fid + ".wav")
         try:
+            # Temporary storage can be cleared while a hosted worker stays alive.
+            # Recreate the private upload directory before accepting new media.
+            os.makedirs(tmp_dir, mode=0o700, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=tmp_dir) as upload_dir:
                 extension = os.path.splitext(f.filename)[1].lower()
                 if not (extension[1:].isascii() and extension[1:].isalnum() and len(extension) <= 10):
