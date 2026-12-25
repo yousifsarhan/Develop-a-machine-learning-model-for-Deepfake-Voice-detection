@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import tempfile
 import time
+import threading
+from functools import wraps
 from datetime import datetime
 
 import imageio_ffmpeg
@@ -16,7 +18,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.signal import resample_poly, stft
+from scipy.signal import resample_poly
 from flask import Flask, jsonify, render_template, request, send_file
 
 import audio_utils as A
@@ -70,14 +72,39 @@ def read_decoded_audio(path, normalize=True):
 
 
 def draw_spectrogram(ax, samples):
+    """Render a bounded preview without allocating an STFT for the whole clip."""
+    from scipy.fft import rfft
     sample_rate = C.SAMPLE_RATE
-    hop = 256
-    _, _, spectrum = stft(samples, fs=sample_rate, nperseg=1024, noverlap=1024-hop)
-    db = 20 * np.log10(np.maximum(np.abs(spectrum), 1e-5))
+    frame_size = 1024
+    samples = np.asarray(samples, dtype=np.float32)
+    if len(samples) < frame_size:
+        samples = np.pad(samples, (0, frame_size - len(samples)))
+    # Limit visualization memory for five-minute recordings on small servers.
+    count = min(1200, 1 + (len(samples) - frame_size) // 256)
+    starts = np.linspace(0, len(samples) - frame_size, count, dtype=np.int64)
+    frames = np.lib.stride_tricks.sliding_window_view(samples, frame_size)[starts]
+    frames *= np.hanning(frame_size).astype(np.float32)
+    spectrum = np.abs(rfft(frames, axis=1, workers=1))
+    db = 20 * np.log10(np.maximum(spectrum, 1e-5))
     db -= db.max()
-    return ax.imshow(db, origin="lower", aspect="auto", cmap="gray_r",
+    return ax.imshow(db.T, origin="lower", aspect="auto", cmap="gray_r",
                      extent=(0, len(samples) / sample_rate, 0, sample_rate / 2),
                      vmin=-80, vmax=0)
+
+
+_plot_lock = threading.Lock()
+
+
+def serialized_plot(function):
+    """Matplotlib has shared state: serialize image requests in local Flask."""
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        with _plot_lock:
+            try:
+                return function(*args, **kwargs)
+            finally:
+                plt.close("all")
+    return wrapped
 
 
 def create_app(detector):
@@ -212,6 +239,7 @@ def create_app(detector):
         return buf.getvalue()
 
     @app.route("/api/spectrogram/<fid>.png")
+    @serialized_plot
     def spectrogram(fid):
         if get_file(fid) is None:
             return jsonify(error="File not found."), 404
@@ -227,6 +255,7 @@ def create_app(detector):
 
     # ---- UC06: export (FR11) ----
     @app.route("/api/export/<fid>")
+    @serialized_plot
     def export(fid):
         info = get_file(fid)
         if info is None or info["result"] is None:
