@@ -2,6 +2,9 @@
 
 A local speech analysis application for the Ahlia University graduation project. Upload a WAV or MP3 file in the Flask interface, or use the CLI with WAV, MP3 or FLAC. The interface includes waveform and spectrogram views, band-filtered playback, optional sound cues, and an exportable summary.
 
+
+python3 -m pip install -r requirements.txt && zsh ./Run-Local.command
+
 ## Quick start
 deactivate
 python3 app.py
